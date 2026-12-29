@@ -1,5 +1,7 @@
 # small-tts-ru · Малый голос
 
+![alt text](image.png)
+
 Offline Russian text-to-speech in a single file. Choose the 24 KiB Python script or the 47.7 KiB browser app. Both include the voice weights. No network, GPU, external packages or system voices are needed for synthesis.
 
 [Python sample](examples/demo-ru.wav) · [Browser sample](examples/small-tts-ru.wav) · [Russian transcript](examples/demo.txt) · [По-русски](README.ru.md)
