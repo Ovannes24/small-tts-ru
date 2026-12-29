@@ -1,0 +1,72 @@
+# Малый голос RU | Python 3.9+ | inspired by rockyfellr/small-tts
+# New weights learned from synthetic speech, not the English weights.
+# Voice: CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/
+# Teacher: https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU/ruslan/medium
+# RUSLAN: L. Gabdrakhmanov, R. Garaev, E. Razinkov https://ruslan-corpus.github.io/
+import sys,re,random,wave,base64,zlib,array
+from math import tanh,sin,pi,log2
+V='aoeuiyAE'
+P=' '+V+'pbtdkgfvszxmnrljSZXCh'+'PBTDKGFVWYHMNRL'
+soft=dict(zip('pbtdkgfvszxmnrl','PBTDKGFVWYHMNRL'))
+N=len(P)
+letters='аоуыэяёюие'
+cons=dict(zip('пбтдкгфвсзхмнрлйшжщчц','pbtdkgfvszxmnrljSZXCh'))
+vow=dict(zip(letters,'aouyEaouie'))
+accent={}
+for w in zlib.decompress(base64.b85decode(LIST)).decode('cp1251').split():
+ accent[w.lower()]=next(i for i,c in enumerate(w) if c.isupper())
+
+def word(w):
+ mark=w.find('́')-1;w=w.replace('́','')
+ if mark<0:
+  src=w
+  w={'сегодня':'севодня','что':'што','чтобы':'штобы','счёт':'щёт','его':'ево','него':'нево','чего':'чево','ничего':'ничево','солнце':'сонце','сердце':'серце','здравствуйте':'здраствуйте','конечно':'конешно','мягкий':'мяхкий','лёгкий':'лёхкий','лестница':'лесница','счастье':'щастье','праздник':'празник','здравствуй':'здраствуй'}.get(w,w)
+  if len(w)>=4 and w.endswith(('ого','его')) and w not in ('много','строго','дорого','итого','убого'):w=w[:-2]+'во'
+  if w.endswith(('ться','тся')):w=w[:w.rfind('т')]+'ца'
+  vs=[i for i,c in enumerate(w) if c in letters]
+  if 'ё' in w:mark=w.index('ё')
+  elif vs:
+   pos=accent.get(src,accent.get(w))
+   mark=pos if pos in vs else vs[-2 if len(vs)>1 else -1]
+ out='';st=[];prev=' '
+ for i,c in enumerate(w):
+  if c in 'ьъ':
+   if out and c=='ь':out=out[:-1]+soft.get(out[-1],out[-1])
+  elif c in letters:
+   if c in 'яёюеи':
+    if prev in letters+'ьъ ':
+     if c!='и' or prev=='ь':out+='j';st.append(0)
+    elif out:out=out[:-1]+soft.get(out[-1],out[-1])
+   a=vow[c];strong=i==mark
+   if not strong:
+    if c in 'ао':a='A'
+    if c in 'яеэ':a='i' if i<len(w)-1 or c!='я' else 'A'
+   if prev in 'жшц' and a=='i':a='y'
+   if a=='e' and prev in 'жшц':a='E'
+   out+=a;st.append(int(strong))
+  elif c in cons:
+   a=cons[c]
+   if out[-1:]!=a:out+=a;st.append(0)
+  prev=c
+ pairs=dict(zip('bdgvzZBDGVY','ptkfsSPTKFW'))
+ s=list(out)
+ for i in reversed(range(len(s))):
+  if i+1==len(s) or s[i+1] in 'ptkfsSxPTKFWXCh':s[i]=pairs.get(s[i],s[i])
+ return ''.join(s),st
+
+def parse(text):
+ c=' ';s=[0];join=False;num='ноль один два три четыре пять шесть семь восемь девять'.split()
+ for w in re.findall('[а-яё][а-яё́]*|[0-9]|[.!?,;:…—\\n]+',re.sub('\\+([аоуыэяёюие])',r'\1́',text.lower()))+['.']:
+  if w[0].isdigit():w=num[int(w)]
+  if w[0] in letters+'ьъ' or w[0] in cons:
+   a,b=word(w)
+   if not a:continue
+   if len(c)>1:
+    if c[-1] in 'vzdb' and a[0] in 'ptkfsSxPTKFWXCh':c=c[:-1]+dict(zip('vzdb','fstp'))[c[-1]]
+    if not join:c+=' ';s.append(0)
+   join=w in ('в','с','к','у','из','на','за','по','о','от','под','над','без','не','и')
+   if w in ('в','из','без','под','над','от','с','к'):a=''.join(cons[k] if k in cons else v for k,v in zip(w,a))
+   if join:b=[0]*len(b);a=a.replace('a','A').replace('o','A').replace('e','i')
+   c+=a;s+=b
+  elif len(c)>1:
+   yield c+' ',s+[0],w[0];c=' ';s=[0]

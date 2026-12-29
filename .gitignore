@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+/voice.wav
+/dev/*.onnx
+/dev/ru.json
+/dev/data/
+/dev/freq
+/dev/infos
+/dev/Y.npy
+/dev/core.js
+/dev/index.html
+/dev/small_ru.py

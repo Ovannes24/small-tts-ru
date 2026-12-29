@@ -1,0 +1,98 @@
+
+def dot(x,y):return sum(map(float.__mul__,x,y))
+def lin(m,h):return [dot(r,h) for r in m]
+def first(w,p,l,r,f,t=None,d=None):
+ if t is None:
+  a=[w[p],w[l+N],w[r+2*N]]+w[3*N:];x=[1.,.52,.52]+[i*j for i,j in zip(f,[1.,.4,.4,.5,.5,.6,.35])]
+ else:
+  a=[w[p],w[p+N],w[l+2*N],w[r+3*N]]+w[4*N:]
+  x=[1.,t,.35*(1-t)**1.5,.35*(1+t)**1.5]+[i*j for i,j in zip(f,[.6,.23,.23,.4,.4,.15,.3])]+[.55*(t*t-.33),.45*log2(d/13)]
+ return [tanh(dot(col,x)) for col in zip(*a)]
+def plan(c,st):
+ l=len(c);s=st+[0];idx=[P.index(a) for a in c]+[0];out=[]
+ for i,a in enumerate(c):
+  f=[s[i],s[i-1],s[i+1],max(0,1-i/4),max(0,1-(l-1-i)/5),i/l-.5,1]
+  ctx=(idx[i],idx[i-1],idx[i+1],f)
+  d,h=lin(Z,first(D,*ctx));d=max(5,min(38,13*2**d))
+  out.append((ctx,d,h))
+ return out
+
+def frames(text,speed,pitch):
+ for c,s,punc in parse(text):
+  spans=plan(c,s);t=0;total=sum(d for _,d,_ in spans);h0=0
+  for i,(ctx,d,h) in enumerate(spans):
+   a=c[i];n=max(3,round(d/speed));next_h=spans[min(i+1,len(c)-1)][2]
+   for j in range(n):
+    x=(j+.5)/n;z=2*x-1;u=first(A,*ctx,z,d)
+    y=lin(C,[tanh(k) for k in lin(B,u)])
+    v=min(1,max(0,.5+y[-1]/5))
+    sp=[b+2*k for b,k in zip(mean,y)]
+    h1=h+.5*abs(z)*((h0 if z<0 else next_h)-h)
+    pos=(t+x*d)/total
+    hz=119+23*h1+4*sin(t*.04)+7*(.5-pos)+max(0,1-(total-t-x*d)/68)*(43 if punc=='?' else 15 if punc==',' else -7)
+    yield pitch*max(85,min(170,hz)),sp,v,a,z,s[i]
+   h0=h;t+=d
+  for _ in range(31 if punc in ',;:—' else 58):yield 110,None,0,' ',0,0
+
+# 256-point complex transform, two excitation channels packed together
+R=range(256);rev=[int(f'{i:08b}'[::-1],2) for i in R]
+roots=[[1j**(-2*k/m) for k in range(m)] for m in [1,2,4,8,16,32,64,128]]
+win=[sin(pi*i/256) for i in R]
+def fft(x):
+ y=[x[k] for k in rev]
+ for w in roots:
+  m=len(w)
+  for i in range(0,256,2*m):
+   for k,r in enumerate(w,i):
+    b=r*y[k+m];y[k+m]=y[k]-b;y[k]+=b
+ return y
+freq=[*range(0,3501,125),3750,4000,4300,4600,4900,5250,5650,6100,6600,7200,7850,8000]
+bins=[]
+for j in range(1,129):
+ f=j*62.5;i=next(k for k in range(40) if freq[k+1]>=f)
+ bins.append((i,(f-freq[i])/(freq[i+1]-freq[i]),1-.70*min(1,(f/5500)**2)))
+
+def shape(sp,v,a,z,s):
+ v=min(1,max(0,(v-.21)*1.75))
+ if a in 'ptkfsSxPTKFWXCh':v*=.16
+ if a in V+'mMnNlLjrR':v=max(.96,v)
+ gain=.55 if a in 'ptkbdgPTKBDG' else .24 if a in 'sfSFXWhCx' else -.13 if a==' ' else 0
+ pad=[sp[0]]*4+sp+[sp[-1]]*4
+ sp=[b+gain+.32*(b-sum(pad[i:i+9])/9)+.36*(i>16) for i,b in enumerate(sp)]
+ return [sp[0]-3]+sp+[sp[-1]-2],v
+
+def speak(text,speed=1,pitch=1):
+ if not (.4<=speed<=2 and .7<=pitch<=1.6):raise ValueError('speed: 0.4..2, pitch: 0.7..1.6')
+ rand=random.Random(44).random;phase=0.;buf=[0j]*256;mix=[0.]*256;out=array.array('h',[0]*1200)
+ for hz,sp,v,a,z,s in frames(text,speed,pitch):
+  buf=buf[80:]
+  for _ in range(80):
+   buf.append((rand()-.5)*3.464j);phase+=hz/16000
+   if phase>=1:
+    phase-=1;dt=phase*16000/hz;b=(16000/hz)**.5*(.92+.16*rand());buf[-1]+=b*(1-dt);buf[-2]+=b*dt
+  if sp:
+   env,v=shape(sp,v,a,z,s)
+   mag=[env[0]]+[env[i]+f*(env[i+1]-env[i]) for i,f,q in bins]
+   ce=fft(mag+mag[-2:0:-1]);ce[0]*=.5;ce[128]*=.5
+   filt=fft([u.real/128 for u in ce[:129]]+[0]*127)
+   e=fft([u*b for u,b in zip(buf,win)]);spec=[0]
+   for k,(_,_,q) in enumerate(bins,1):
+    p=e[k];r=e[-k].conjugate();q*=v
+    spec.append(((p+r)*q**.5-1j*(p-r)*(1-q)**.5)*2**filt[k])
+   sig=fft(spec+[u.conjugate() for u in spec[-2:0:-1]])
+   for i,w in enumerate(win):mix[i]+=sig[-i].real*w*(80/65536)
+  for x in mix[:80]:out.append(round(31500*tanh(1.95*x)))
+  mix=mix[80:]+[0.]*80
+ if len(out)==1200:raise ValueError('Нужен текст на русском языке')
+ if sys.byteorder=='big':out.byteswap()
+ return out.tobytes()
+
+def save(text,path='voice.wav',speed=1,pitch=1):
+ pcm=speak(text,speed,pitch)
+ with wave.open(str(path),'wb') as f:
+  f.setparams((1,2,16000,0,'NONE',''));f.writeframes(pcm)
+
+if __name__=='__main__':
+ text=sys.argv[1] if len(sys.argv)>1 else input('Текст: ') if sys.stdin.isatty() else sys.stdin.read()
+ path=sys.argv[2] if len(sys.argv)>2 else 'voice.wav'
+ save(text,path);print(path)
